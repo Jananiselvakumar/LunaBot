@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>LunaBot - A* Lunar Rover Simulation</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #090d16; color: #f8fafc; display: flex; flex-direction: column; align-items: center; padding: 24px; }
+    h1 { margin-bottom: 4px; }
+    p { color: #94a3b8; margin-top: 0; }
+    .controls { display: flex; gap: 10px; margin: 16px 0; }
+    button { padding: 10px 18px; border-radius: 8px; border: none; background: #3b82f6; color: white; font-weight: bold; cursor: pointer; }
+    button.secondary { background: #334155; }
+    button:hover { opacity: 0.9; }
+    canvas { background: #1e293b; border: 2px solid #334155; border-radius: 8px; cursor: pointer; }
+    .legend { display: flex; gap: 18px; margin-top: 12px; font-size: 14px; color: #cbd5e1; }
+    span.box { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 2px; }
+  </style>
+</head>
+<body>
+  <h1>🌙 LunaBot — A* Lunar Pathfinding</h1>
+  <p>Click grid cells to toggle craters/obstacles, then launch the autonomous rover!</p>
+
+  <div class="controls">
+    <button onclick="runAStar()">🚀 Launch Rover (A*)</button>
+    <button class="secondary" onclick="generateCraters()">🌑 Random Craters</button>
+    <button class="secondary" onclick="resetGrid()">🔄 Clear Grid</button>
+  </div>
+
+  <canvas id="grid" width="480" height="480"></canvas>
+
+  <div class="legend">
+    <div><span class="box" style="background:#22c55e;"></span>Start (Base)</div>
+    <div><span class="box" style="background:#ef4444;"></span>Goal (Habitat)</div>
+    <div><span class="box" style="background:#475569;"></span>Crater (Obstacle)</div>
+    <div><span class="box" style="background:#facc15;"></span>A* Shortest Path</div>
+  </div>
+
+  <script>
+    const ROWS = 16, COLS = 16, SIZE = 30;
+    const canvas = document.getElementById("grid");
+    const ctx = canvas.getContext("2d");
+    let walls = new Set();
+    const start =, goal =;
+
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const c = Math.floor((e.clientX - rect.left) / SIZE);
+      const r = Math.floor((e.clientY - rect.top) / SIZE);
+      const key = `${r},${c}`;
+      if (key === "1,1" || key === "14,14") return;
+      walls.has(key) ? walls.delete(key) : walls.add(key);
+      draw([]);
+    });
+
+    function generateCraters() {
+      walls.clear();
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if ((r === 1 && c === 1) || (r === 14 && c === 14)) continue;
+          if (Math.random() < 0.25) walls.add(`${r},${c}`);
+        }
+      }
+      draw([]);
+    }
+
+    function resetGrid() { walls.clear(); draw([]); }
+
+    function runAStar() {
+      const key = ([r, c]) => `${r},${c}`;
+      const h = ([r1, c1], [r2, c2]) => Math.abs(r1 - r2) + Math.abs(c1 - c2);
+      let open = [start], cameFrom = {}, gScore = { [key(start)]: 0 }, fScore = { [key(start)]: h(start, goal) };
+
+      while (open.length > 0) {
+        open.sort((a, b) => (fScore[key(a)] ?? Infinity) - (fScore[key(b)] ?? Infinity));
+        const curr = open.shift();
+        if (curr[0] === goal[0] && curr[1] === goal[1]) {
+          let path = [curr], k = key(curr);
+          while (cameFrom[k]) { path.unshift(cameFrom[k]); k = key(cameFrom[k]); }
+          draw(path);
+          return;
+        }
+        for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          const nr = curr[0] + dr, nc = curr[1] + dc, nk = `${nr},${nc}`;
+          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || walls.has(nk)) continue;
+          const tentative = gScore[key(curr)] + 1;
+          if (tentative < (gScore[nk] ?? Infinity)) {
+            cameFrom[nk] = curr;
+            gScore[nk] = tentative;
+            fScore[nk] = tentative + h([nr, nc], goal);
+            if (!open.some(([r, c]) => r === nr && c === nc)) open.push([nr, nc]);
+          }
+        }
+      }
+      alert("No path available—clear some craters!");
+    }
+
+    function draw(path) {
+      const pathSet = new Set(path.map(([r, c]) => `${r},${c}`));
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const k = `${r},${c}`;
+          ctx.fillStyle = k === "1,1" ? "#22c55e" : k === "14,14" ? "#ef4444" : walls.has(k) ? "#475569" : pathSet.has(k) ? "#facc15" : "#1e293b";
+          ctx.fillRect(c * SIZE, r * SIZE, SIZE - 1, SIZE - 1);
+        }
+      }
+    }
+    generateCraters();
+    runAStar();
+  </script>
+</body>
+</html>
