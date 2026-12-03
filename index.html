@@ -2,133 +2,226 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>LunaBot - A* Lunar Rover Simulation</title>
+  <title>LunaBot – Autonomous Navigation of Robot for Lunar Habitats</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #090d16; color: #f8fafc; display: flex; flex-direction: column; align-items: center; padding: 24px; }
-    h1 { margin-bottom: 4px; }
-    p { color: #94a3b8; margin-top: 0; }
-    .controls { display: flex; gap: 10px; margin: 16px 0; }
-    button { padding: 10px 18px; border-radius: 8px; border: none; background: #3b82f6; color: white; font-weight: bold; cursor: pointer; }
-    button.secondary { background: #334155; }
-    button:hover { opacity: 0.9; }
-    canvas { background: #1e293b; border: 2px solid #334155; border-radius: 8px; cursor: pointer; }
-    .legend { display: flex; gap: 18px; margin-top: 12px; font-size: 14px; color: #cbd5e1; }
-    span.box { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 2px; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0a0c1e; color: #f1f5f9; font-family: system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .container { display: flex; border: 2px solid #1e293b; border-radius: 10px; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
+    canvas { background: #12162b; cursor: crosshair; display: block; }
+    .panel { width: 230px; background: #0f172a; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; border-left: 1px solid #1e293b; }
+    h2 { margin: 0 0 6px; font-size: 20px; color: #38bdf8; }
+    .sub { font-size: 12px; color: #94a3b8; margin-bottom: 18px; line-height: 1.4; }
+    button { width: 100%; padding: 10px; border: none; border-radius: 6px; background: #2563eb; color: white; font-weight: 600; cursor: pointer; margin-bottom: 16px; }
+    button:hover { background: #1d4ed8; }
+    label { font-size: 13px; color: #cbd5e1; display: flex; justify-content: space-between; margin-bottom: 6px; }
+    input[type=range] { width: 100%; margin-bottom: 18px; }
+    .legend { font-size: 12px; color: #cbd5e1; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #1e293b; padding-top: 14px; }
+    .item { display: flex; align-items: center; gap: 8px; }
+    .swatch { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+    .stats { font-size: 12px; color: #94a3b8; margin-top: 14px; background: #1e293b; padding: 10px; border-radius: 6px; line-height: 1.5; }
   </style>
 </head>
 <body>
-  <h1>🌙 LunaBot — A* Lunar Pathfinding</h1>
-  <p>Click grid cells to toggle craters/obstacles, then launch the autonomous rover!</p>
-
-  <div class="controls">
-    <button onclick="runAStar()">🚀 Launch Rover (A*)</button>
-    <button class="secondary" onclick="generateCraters()">🌑 Random Craters</button>
-    <button class="secondary" onclick="resetGrid()">🔄 Clear Grid</button>
-  </div>
-
-  <canvas id="grid" width="480" height="480"></canvas>
-
-  <div class="legend">
-    <div><span class="box" style="background:#22c55e;"></span>Start (Base)</div>
-    <div><span class="box" style="background:#ef4444;"></span>Goal (Habitat)</div>
-    <div><span class="box" style="background:#475569;"></span>Crater (Obstacle)</div>
-    <div><span class="box" style="background:#facc15;"></span>A* Shortest Path</div>
+  <div class="container">
+    <canvas id="sim" width="960" height="720"></canvas>
+    <div class="panel">
+      <div>
+        <h2>🌙 LunaBot</h2>
+        <div class="sub">Click any empty lunar tile to navigate using A* pathfinding.</div>
+        <button onclick="resetTerrain()">🔄 Reset Terrain (R)</button>
+        <label><span>Rover Speed</span><span id="spdVal">2x</span></label>
+        <input id="speed" type="range" min="1" max="5" value="2" oninput="rover.speed = +this.value; document.getElementById('spdVal').textContent = this.value + 'x';" />
+        <div class="legend">
+          <div class="item"><span class="swatch" style="background:#38bdf8; border-radius:50%;"></span>Autonomous Rover</div>
+          <div class="item"><span class="swatch" style="background:#ef4444;"></span>Target Destination</div>
+          <div class="item"><span class="swatch" style="background:#facc15;"></span>A* Shortest Path</div>
+          <div class="item"><span class="swatch" style="background:#1e3a5f;"></span>A* Visited Frontier</div>
+          <div class="item"><span class="swatch" style="background:#64748b;"></span>Rock (~10%)</div>
+          <div class="item"><span class="swatch" style="background:#334155; border-radius:50%;"></span>Crater (~8%)</div>
+        </div>
+        <div class="stats" id="status">Status: Ready<br>Click a tile to move!</div>
+      </div>
+      <div style="font-size:11px; color:#64748b;">40×30 Grid • Manhattan Heuristic</div>
+    </div>
   </div>
 
   <script>
-    const ROWS = 16, COLS = 16, SIZE = 30;
-    const canvas = document.getElementById("grid");
+    const GRID_COLS = 40, GRID_ROWS = 30, CELL_SIZE = 24, OBSTACLE_CHANCE = 0.18, BASE_STEP_PX = 4;
+    const EMPTY = 0, ROCK = 1, CRATER = 2;
+    const canvas = document.getElementById("sim");
     const ctx = canvas.getContext("2d");
-    const walls = new Set();
-    const start = { r: 1, c: 1 };
-    const goal = { r: 14, c: 14 };
+
+    let cells = [], visitedSet = new Set(), goal = null;
+
+    const rover = {
+      row: 2, col: 2,
+      px: 2 * CELL_SIZE + CELL_SIZE / 2,
+      py: 2 * CELL_SIZE + CELL_SIZE / 2,
+      path: [], pathIndex: 0, moving: false, speed: 2,
+      setPath(p) {
+        if (p.length < 2) return;
+        this.path = p; this.pathIndex = 1; this.moving = true;
+      },
+      update() {
+        if (!this.moving || this.pathIndex >= this.path.length) { this.moving = false; return; }
+        const target = this.path[this.pathIndex];
+        const tpx = target.c * CELL_SIZE + CELL_SIZE / 2;
+        const tpy = target.r * CELL_SIZE + CELL_SIZE / 2;
+        const step = BASE_STEP_PX * this.speed;
+        const dx = tpx - this.px, dy = tpy - this.py;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= step) {
+          this.px = tpx; this.py = tpy; this.row = target.r; this.col = target.c;
+          this.pathIndex++;
+          if (this.pathIndex >= this.path.length) {
+            this.moving = false;
+            document.getElementById("status").innerHTML = "Status: <b>Goal Reached!</b><br>Click another tile.";
+          }
+        } else {
+          this.px += step * dx / dist; this.py += step * dy / dist;
+        }
+      },
+      reset(r, c) {
+        this.row = r; this.col = c;
+        this.px = c * CELL_SIZE + CELL_SIZE / 2;
+        this.py = r * CELL_SIZE + CELL_SIZE / 2;
+        this.path = []; this.pathIndex = 0; this.moving = false;
+      }
+    };
+
+    function resetTerrain() {
+      rover.reset(2, 2);
+      goal = null;
+      visitedSet.clear();
+      cells = Array.from({ length: GRID_ROWS }, (_, r) =>
+        Array.from({ length: GRID_COLS }, (_, c) => {
+          if (r === rover.row && c === rover.col) return EMPTY;
+          const roll = Math.random();
+          if (roll < OBSTACLE_CHANCE * 0.55) return ROCK;
+          if (roll < OBSTACLE_CHANCE) return CRATER;
+          return EMPTY;
+        })
+      );
+      document.getElementById("status").innerHTML = "Status: Terrain Reset<br>Click any empty cell.";
+    }
+
+    function heuristic(a, b) {
+      return Math.abs(a.r - b.r) + Math.abs(a.c - b.c);
+    }
+
+    function runAStar(start, target) {
+      const key = (p) => `${p.r},${p.c}`;
+      const open = [{ node: start, f: heuristic(start, target), tie: 0 }];
+      let counter = 0;
+      const gScore = { [key(start)]: 0 };
+      const cameFrom = {};
+      const closed = new Set();
+      visitedSet.clear();
+
+      while (open.length > 0) {
+        open.sort((a, b) => a.f - b.f || a.tie - b.tie);
+        const current = open.shift().node;
+        const ck = key(current);
+        if (closed.has(ck)) continue;
+        closed.add(ck);
+        visitedSet.add(ck);
+
+        if (current.r === target.r && current.c === target.c) {
+          const path = [];
+          let curr = target;
+          while (cameFrom[key(curr)]) {
+            path.push(curr);
+            curr = cameFrom[key(curr)];
+          }
+          path.push(start);
+          path.reverse();
+          return path;
+        }
+
+        const dirs = [{ r: -1, c: 0 }, { r: 1, c: 0 }, { r: 0, c: -1 }, { r: 0, c: 1 }];
+        for (const d of dirs) {
+          const nr = current.r + d.r, nc = current.c + d.c;
+          if (nr < 0 || nr >= GRID_ROWS || nc < 0 || nc >= GRID_COLS || cells[nr][nc] !== EMPTY) continue;
+          const nk = `${nr},${nc}`;
+          if (closed.has(nk)) continue;
+          const tentativeG = gScore[ck] + 1;
+          if (tentativeG < (gScore[nk] ?? Infinity)) {
+            cameFrom[nk] = current;
+            gScore[nk] = tentativeG;
+            counter++;
+            open.push({ node: { r: nr, c: nc }, f: tentativeG + heuristic({ r: nr, c: nc }, target), tie: counter });
+          }
+        }
+      }
+      return [];
+    }
 
     canvas.addEventListener("click", (e) => {
       const rect = canvas.getBoundingClientRect();
-      const c = Math.floor((e.clientX - rect.left) / SIZE);
-      const r = Math.floor((e.clientY - rect.top) / SIZE);
-      const key = `${r},${c}`;
-      if (key === "1,1" || key === "14,14") return;
-      walls.has(key) ? walls.delete(key) : walls.add(key);
-      draw(new Set());
+      const c = Math.floor((e.clientX - rect.left) / CELL_SIZE);
+      const r = Math.floor((e.clientY - rect.top) / CELL_SIZE);
+      if (r < 0 || r >= GRID_ROWS || c < 0 || c >= GRID_COLS || cells[r][c] !== EMPTY) return;
+
+      goal = { r, c };
+      const path = runAStar({ r: rover.row, c: rover.col }, goal);
+      if (path.length > 1) {
+        rover.setPath(path);
+        document.getElementById("status").innerHTML = `Status: <b>Navigating...</b><br>Path: ${path.length - 1} steps | Visited: ${visitedSet.size}`;
+      } else {
+        document.getElementById("status").innerHTML = "Status: <b>No Path!</b><br>Blocked by craters.";
+      }
     });
 
-    function generateCraters() {
-      walls.clear();
-      for (let r = 0; r < ROWS; r++) {
-        for (let c = 0; c < COLS; c++) {
-          if ((r === 1 && c === 1) || (r === 14 && c === 14)) continue;
-          if (Math.random() < 0.25) walls.add(`${r},${c}`);
-        }
-      }
-      draw(new Set());
-    }
+    window.addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "r") resetTerrain(); });
 
-    function resetGrid() {
-      walls.clear();
-      draw(new Set());
-    }
+    function loop() {
+      rover.update();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    function runAStar() {
-      const toKey = (p) => `${p.r},${p.c}`;
-      const heuristic = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c);
-      const open = [start];
-      const cameFrom = {};
-      const gScore = { [toKey(start)]: 0 };
-      const fScore = { [toKey(start)]: heuristic(start, goal) };
-      const dirs = [{ r: 1, c: 0 }, { r: -1, c: 0 }, { r: 0, c: 1 }, { r: 0, c: -1 }];
+      for (let r = 0; r < GRID_ROWS; r++) {
+        for (let c = 0; c < GRID_COLS; c++) {
+          const x = c * CELL_SIZE, y = r * CELL_SIZE, k = `${r},${c}`;
+          ctx.fillStyle = visitedSet.has(k) ? "#1e3a5f" : "#12162b";
+          ctx.fillRect(x, y, CELL_SIZE - 1, CELL_SIZE - 1);
 
-      while (open.length > 0) {
-        open.sort((a, b) => (fScore[toKey(a)] ?? Infinity) - (fScore[toKey(b)] ?? Infinity));
-        const curr = open.shift();
-
-        if (curr.r === goal.r && curr.c === goal.c) {
-          const pathSet = new Set();
-          let k = toKey(curr);
-          while (cameFrom[k]) {
-            pathSet.add(k);
-            k = toKey(cameFrom[k]);
-          }
-          draw(pathSet);
-          return;
-        }
-
-        for (const d of dirs) {
-          const nr = curr.r + d.r;
-          const nc = curr.c + d.c;
-          const nk = `${nr},${nc}`;
-          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || walls.has(nk)) continue;
-
-          const tentative = gScore[toKey(curr)] + 1;
-          if (tentative < (gScore[nk] ?? Infinity)) {
-            cameFrom[nk] = curr;
-            gScore[nk] = tentative;
-            fScore[nk] = tentative + heuristic({ r: nr, c: nc }, goal);
-            if (!open.some((p) => p.r === nr && p.c === nc)) {
-              open.push({ r: nr, c: nc });
-            }
+          if (cells[r][c] === ROCK) {
+            ctx.fillStyle = "#64748b";
+            ctx.fillRect(x + 3, y + 3, CELL_SIZE - 7, CELL_SIZE - 7);
+          } else if (cells[r][c] === CRATER) {
+            ctx.fillStyle = "#334155";
+            ctx.beginPath();
+            ctx.arc(x + CELL_SIZE / 2, y + CELL_SIZE / 2, CELL_SIZE * 0.36, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
       }
-      alert("No path available—clear some craters!");
-    }
 
-    function draw(pathSet) {
-      for (let r = 0; r < ROWS; r++) {
-        for (let c = 0; c < COLS; c++) {
-          const k = `${r},${c}`;
-          ctx.fillStyle =
-            k === "1,1" ? "#22c55e" :
-            k === "14,14" ? "#ef4444" :
-            walls.has(k) ? "#475569" :
-            pathSet.has(k) ? "#facc15" : "#1e293b";
-          ctx.fillRect(c * SIZE, r * SIZE, SIZE - 1, SIZE - 1);
-        }
+      if (rover.path.length > 1) {
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        rover.path.forEach((p, idx) => {
+          const px = p.c * CELL_SIZE + CELL_SIZE / 2, py = p.r * CELL_SIZE + CELL_SIZE / 2;
+          idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        });
+        ctx.stroke();
       }
+
+      if (goal) {
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(goal.c * CELL_SIZE + 5, goal.r * CELL_SIZE + 5, CELL_SIZE - 11, CELL_SIZE - 11);
+      }
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(rover.px, rover.py, CELL_SIZE * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+
+      requestAnimationFrame(loop);
     }
 
-    generateCraters();
-    runAStar();
+    resetTerrain();
+    loop();
   </script>
 </body>
 </html>
