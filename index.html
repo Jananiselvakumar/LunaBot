@@ -39,8 +39,9 @@
     const ROWS = 16, COLS = 16, SIZE = 30;
     const canvas = document.getElementById("grid");
     const ctx = canvas.getContext("2d");
-    let walls = new Set();
-    const start =, goal =;
+    const walls = new Set();
+    const start = { r: 1, c: 1 };
+    const goal = { r: 14, c: 14 };
 
     canvas.addEventListener("click", (e) => {
       const rect = canvas.getBoundingClientRect();
@@ -49,7 +50,7 @@
       const key = `${r},${c}`;
       if (key === "1,1" || key === "14,14") return;
       walls.has(key) ? walls.delete(key) : walls.add(key);
-      draw([]);
+      draw(new Set());
     });
 
     function generateCraters() {
@@ -60,50 +61,72 @@
           if (Math.random() < 0.25) walls.add(`${r},${c}`);
         }
       }
-      draw([]);
+      draw(new Set());
     }
 
-    function resetGrid() { walls.clear(); draw([]); }
+    function resetGrid() {
+      walls.clear();
+      draw(new Set());
+    }
 
     function runAStar() {
-      const key = ([r, c]) => `${r},${c}`;
-      const h = ([r1, c1], [r2, c2]) => Math.abs(r1 - r2) + Math.abs(c1 - c2);
-      let open = [start], cameFrom = {}, gScore = { [key(start)]: 0 }, fScore = { [key(start)]: h(start, goal) };
+      const toKey = (p) => `${p.r},${p.c}`;
+      const heuristic = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.c - b.c);
+      const open = [start];
+      const cameFrom = {};
+      const gScore = { [toKey(start)]: 0 };
+      const fScore = { [toKey(start)]: heuristic(start, goal) };
+      const dirs = [{ r: 1, c: 0 }, { r: -1, c: 0 }, { r: 0, c: 1 }, { r: 0, c: -1 }];
 
       while (open.length > 0) {
-        open.sort((a, b) => (fScore[key(a)] ?? Infinity) - (fScore[key(b)] ?? Infinity));
+        open.sort((a, b) => (fScore[toKey(a)] ?? Infinity) - (fScore[toKey(b)] ?? Infinity));
         const curr = open.shift();
-        if (curr[0] === goal[0] && curr[1] === goal[1]) {
-          let path = [curr], k = key(curr);
-          while (cameFrom[k]) { path.unshift(cameFrom[k]); k = key(cameFrom[k]); }
-          draw(path);
+
+        if (curr.r === goal.r && curr.c === goal.c) {
+          const pathSet = new Set();
+          let k = toKey(curr);
+          while (cameFrom[k]) {
+            pathSet.add(k);
+            k = toKey(cameFrom[k]);
+          }
+          draw(pathSet);
           return;
         }
-        for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-          const nr = curr[0] + dr, nc = curr[1] + dc, nk = `${nr},${nc}`;
+
+        for (const d of dirs) {
+          const nr = curr.r + d.r;
+          const nc = curr.c + d.c;
+          const nk = `${nr},${nc}`;
           if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || walls.has(nk)) continue;
-          const tentative = gScore[key(curr)] + 1;
+
+          const tentative = gScore[toKey(curr)] + 1;
           if (tentative < (gScore[nk] ?? Infinity)) {
             cameFrom[nk] = curr;
             gScore[nk] = tentative;
-            fScore[nk] = tentative + h([nr, nc], goal);
-            if (!open.some(([r, c]) => r === nr && c === nc)) open.push([nr, nc]);
+            fScore[nk] = tentative + heuristic({ r: nr, c: nc }, goal);
+            if (!open.some((p) => p.r === nr && p.c === nc)) {
+              open.push({ r: nr, c: nc });
+            }
           }
         }
       }
       alert("No path available—clear some craters!");
     }
 
-    function draw(path) {
-      const pathSet = new Set(path.map(([r, c]) => `${r},${c}`));
+    function draw(pathSet) {
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
           const k = `${r},${c}`;
-          ctx.fillStyle = k === "1,1" ? "#22c55e" : k === "14,14" ? "#ef4444" : walls.has(k) ? "#475569" : pathSet.has(k) ? "#facc15" : "#1e293b";
+          ctx.fillStyle =
+            k === "1,1" ? "#22c55e" :
+            k === "14,14" ? "#ef4444" :
+            walls.has(k) ? "#475569" :
+            pathSet.has(k) ? "#facc15" : "#1e293b";
           ctx.fillRect(c * SIZE, r * SIZE, SIZE - 1, SIZE - 1);
         }
       }
     }
+
     generateCraters();
     runAStar();
   </script>
